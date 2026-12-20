@@ -1,0 +1,84 @@
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      UsernameConfiguration: {CaseSensitive: false}
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - {Name: verified_email, Priority: 1}
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+  Admins:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: Admins
+      UserPoolId: !Ref Pool
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      GenerateSecret: false
+      PreventUserExistenceErrors: ENABLED
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      IdTokenValidity: 1
+  Board:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - {AttributeName: id, AttributeType: S}
+      KeySchema:
+        - {AttributeName: id, KeyType: HASH}
+  Gateway:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      Auth:
+        DefaultAuthorizer: Cognito
+        Authorizers:
+          Cognito:
+            IdentitySource: '$request.header.Authorization'
+            JwtConfiguration:
+              issuer: !Sub 'https://cognito-idp.${AWS::Region}.amazonaws.com/${Pool}'
+              audience: [!Ref Client]
+      CorsConfiguration:
+        AllowOrigins: ['*']
+        AllowHeaders: [content-type, authorization]
+        AllowMethods: [GET, POST]
+  Backend:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs22.x
+      CodeUri: api/
+      Handler: index.handler
+      Timeout: 10
+      Environment:
+        Variables:
+          TABLE: !Ref Board
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref Board
+      Events:
+        Read:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Gateway, Path: /api, Method: GET}
+        Write:
+          Type: HttpApi
+          Properties: {ApiId: !Ref Gateway, Path: /api, Method: POST}
+Outputs:
+  Endpoint:
+    Value: !Sub 'https://${Gateway}.execute-api.${AWS::Region}.amazonaws.com/api'
+
+  ClientId:
+    Value: !Ref Client
+  Region:
+    Value: !Ref AWS::Region
+  PoolId:
+    Value: !Ref Pool

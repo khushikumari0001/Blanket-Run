@@ -1,0 +1,7 @@
+board.json
+board.tmp
+.aws-sam/
+node_modules/
+users.json
+users.tmp
+local-inbox.txt
